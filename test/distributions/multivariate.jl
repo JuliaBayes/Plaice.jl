@@ -44,6 +44,22 @@ multivariates = [
         end
     end
 
+    @testset "Empty simplex batch" begin
+        b = to_unconstrained_vec(Dirichlet(ones(3)))
+        y, logjac = with_logabsdet_jacobian(b, zeros(3, 0))
+        @test size(y) == (2, 0)
+        @test iszero(logjac)
+    end
+
+    @testset "Inverse simplex log-Jacobian in the tails" begin
+        b = from_unconstrained_vec(Dirichlet(ones(Float32, 2)))
+        ladj(t) = last(with_logabsdet_jacobian(b, [t]))
+        for t in (-105.0f0, 90.0f0)
+            @test ladj(t) ≈ -abs(t)
+            @test ForwardDiff.derivative(ladj, t) ≈ -sign(t)
+        end
+    end
+
     @testset "Cached simplex gradients" begin
         d = Dirichlet(ones(Float32, 2))
         b = to_unconstrained_vec(d)

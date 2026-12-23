@@ -27,18 +27,14 @@ struct SimplexBijector <: AbstractBijector end
 inverse(::SimplexBijector) = InverseSimplexBijector()
 
 function with_logabsdet_jacobian(b::SimplexBijector, x)
-    return _simplex_bijector(x, b), _logabsdetjac_simplex(b, x)
+    return _simplex_bijector(x, b), -sum(log, x; init=zero(eltype(x)))
 end
 
 struct InverseSimplexBijector <: AbstractBijector end
 inverse(::InverseSimplexBijector) = SimplexBijector()
 
-(::InverseSimplexBijector)(y) = _simplex_inv_bijector(y)
-
-function with_logabsdet_jacobian(::InverseSimplexBijector, y)
-    x = _simplex_inv_bijector(y)
-    return x, -_logabsdetjac_simplex(SimplexBijector(), x)
-end
+(::InverseSimplexBijector)(y) = first(_simplex_inv_bijector(y, false))
+with_logabsdet_jacobian(::InverseSimplexBijector, y) = _simplex_inv_bijector(y, true)
 
 function _simplex_bijector(x::AbstractArray, b::SimplexBijector)
     sz = size(x)
@@ -84,66 +80,41 @@ function _simplex_bijector!(Y, X::AbstractMatrix, ::SimplexBijector)
     return Y
 end
 
-function _simplex_inv_bijector(y)
-    sz = size(y)
-    K = sz[1] + 1
-    x = similar(y, Base.setindex(sz, K, 1))
-    _simplex_inv_bijector!(x, y)
-    return x
-end
-
-function _logistic_pair(t)
+# Each centered logit contributes log(p) + n * log(q), where n entries share
+# the remaining mass. Taking logs of the rounded simplex can lose the tail.
+function _simplex_step(t, n, calc_logjac)
     a = exp(-max(t, zero(t)))
     b = exp(min(t, zero(t)))
     denom = a + b
-    return b / denom, a / denom
+    lj = calc_logjac ? -log1pexp(-t) - n * log1pexp(t) : zero(t)
+    return b / denom, a / denom, lj
 end
 
-# Compute logistic(t) and logistic(-t) with one exponential.
-function _logistic_pair(t::AbstractFloat)
+# Reuse one exponential for both probabilities and the log-Jacobian.
+function _simplex_step(t::AbstractFloat, n, calc_logjac)
     positive = t >= zero(t)
     e = exp(positive ? -t : t)
     large = inv(one(t) + e)
     small = e * large
-    return positive ? (large, small) : (small, large)
+    lj = calc_logjac ? (positive ? -n * t : t) - (n + 1) * log1p(e) : zero(t)
+    return positive ? (large, small, lj) : (small, large, lj)
 end
 
-function _simplex_inv_bijector!(x, y::AbstractVector)
-    K = length(y) + 1
+@inline function _simplex_inv_bijector(y::AbstractVecOrMat{T}, calc_logjac::Bool) where {T}
+    K = size(y, 1) + 1
     @assert K > 1 "x needs to be of length greater than 1"
-    T = eltype(y)
-    remaining = one(T)
-    for k in 1:(K-1)
-        t = y[k] - log(T(K - k))
-        p, q = _logistic_pair(t)
-        x[k] = remaining * p
-        remaining *= q
-    end
-    x[K] = remaining
-    return x
-end
-
-function _simplex_inv_bijector!(X, Y::AbstractMatrix)
-    K, N = size(Y, 1) + 1, size(Y, 2)
-    @assert K > 1 "x needs to be of length greater than 1"
-    T = eltype(Y)
-    for n in 1:size(X, 2)
+    x = similar(y, Base.setindex(size(y), K, 1))
+    lj = zero(T)
+    for j in axes(y, 2)
         remaining = one(T)
         for k in 1:(K-1)
-            t = Y[k, n] - log(T(K - k))
-            p, q = _logistic_pair(t)
-            X[k, n] = remaining * p
+            t = y[k, j] - log(T(K - k))
+            p, q, logjac = _simplex_step(t, K - k, calc_logjac)
+            x[k, j] = remaining * p
             remaining *= q
+            lj += logjac
         end
-        X[K, n] = remaining
+        x[K, j] = remaining
     end
-
-    return X
-end
-
-_logabsdetjac_simplex(::SimplexBijector, x::AbstractVector) = -sum(log, x)
-
-# Needed to avoid falling back to `with_logabsdet_jacobian` for matrix inputs.
-function _logabsdetjac_simplex(b::SimplexBijector, x::AbstractMatrix{<:Number})
-    return sum(Base.Fix1(_logabsdetjac_simplex, b), eachcol(x))
+    return x, lj
 end
