@@ -1,17 +1,3 @@
-using LogExpFunctions: LogExpFunctions
-
-# ---- Helpers ----
-
-_eps(::Type{T}) where {T<:Number} = T(eps(T))
-_eps(::Type{Real}) = eps(Float64)
-_eps(::Type{T}) where {T<:Integer} = eps(Float64)
-
-function _clamp(x, a, b)
-    T = promote_type(typeof(x), typeof(a), typeof(b))
-    clamped_x = ifelse(x < a, convert(T, a), ifelse(x > b, convert(T, b), x))
-    return clamped_x
-end
-
 # ---- is_monotonically_increasing / is_monotonically_decreasing ----
 
 """
@@ -41,18 +27,14 @@ struct SimplexBijector <: AbstractBijector end
 inverse(::SimplexBijector) = InverseSimplexBijector()
 
 function with_logabsdet_jacobian(b::SimplexBijector, x)
-    return _simplex_bijector(x, b), _logabsdetjac_simplex(b, x)
+    return _simplex_bijector(x, b), -sum(log, x; init=zero(eltype(x)))
 end
 
 struct InverseSimplexBijector <: AbstractBijector end
 inverse(::InverseSimplexBijector) = SimplexBijector()
 
-(::InverseSimplexBijector)(y) = _simplex_inv_bijector(y)
-
-function with_logabsdet_jacobian(::InverseSimplexBijector, y)
-    x = _simplex_inv_bijector(y)
-    return x, -_logabsdetjac_simplex(SimplexBijector(), x)
-end
+(::InverseSimplexBijector)(y) = first(_simplex_inv_bijector(y, false))
+with_logabsdet_jacobian(::InverseSimplexBijector, y) = _simplex_inv_bijector(y, true)
 
 function _simplex_bijector(x::AbstractArray, b::SimplexBijector)
     sz = size(x)
@@ -62,21 +44,22 @@ function _simplex_bijector(x::AbstractArray, b::SimplexBijector)
     return y
 end
 
+# Keep branches out of recorded AD tapes.
+_simplex_logratio(x, remaining) = log(x) - log(remaining)
+function _simplex_logratio(x::AbstractFloat, remaining::AbstractFloat)
+    return x <= remaining ? log(x / remaining) : -log(remaining / x)
+end
+
 # Vector implementation.
 function _simplex_bijector!(y, x::AbstractVector, ::SimplexBijector)
     K = length(x)
     @assert K > 1 "x needs to be of length greater than 1"
     T = eltype(x)
-    ϵ = _eps(T)
-    sum_tmp = zero(T)
-    z = x[1] * (one(T) - 2ϵ) + ϵ # z ∈ [ϵ, 1-ϵ]
-    y[1] = LogExpFunctions.logit(z) + log(T(K - 1))
-    for k in 2:(K-1)
-        sum_tmp += x[k-1]
-        # z ∈ [ϵ, 1-ϵ]
-        # x[k] = 0 && sum_tmp = 1 -> z ≈ 1
-        z = (x[k] + ϵ) * (one(T) - 2ϵ) / ((one(T) + ϵ) - sum_tmp)
-        y[k] = LogExpFunctions.logit(z) + log(T(K - k))
+    remaining = x[K]
+    # Sum the remaining mass directly to avoid cancellation near the simplex boundary.
+    for k in (K-1):-1:1
+        y[k] = _simplex_logratio(x[k], remaining) + log(T(K - k))
+        remaining += x[k]
     end
     return y
 end
@@ -86,86 +69,52 @@ function _simplex_bijector!(Y, X::AbstractMatrix, ::SimplexBijector)
     K, N = size(X, 1), size(X, 2)
     @assert K > 1 "x needs to be of length greater than 1"
     T = eltype(X)
-    ϵ = _eps(T)
     for n in 1:size(X, 2)
-        sum_tmp = zero(T)
-        z = X[1, n] * (one(T) - 2ϵ) + ϵ
-        Y[1, n] = LogExpFunctions.logit(z) + log(T(K - 1))
-        for k in 2:(K-1)
-            sum_tmp += X[k-1, n]
-            z = (X[k, n] + ϵ) * (one(T) - 2ϵ) / ((one(T) + ϵ) - sum_tmp)
-            Y[k, n] = LogExpFunctions.logit(z) + log(T(K - k))
+        remaining = X[K, n]
+        for k in (K-1):-1:1
+            Y[k, n] = _simplex_logratio(X[k, n], remaining) + log(T(K - k))
+            remaining += X[k, n]
         end
     end
 
     return Y
 end
 
-function _simplex_inv_bijector(y)
-    sz = size(y)
-    K = sz[1] + 1
-    x = similar(y, Base.setindex(sz, K, 1))
-    _simplex_inv_bijector!(x, y)
-    return x
+# Each centered logit contributes log(p) + n * log(q), where n entries share
+# the remaining mass. Taking logs of the rounded simplex can lose the tail.
+function _simplex_step(t, n, calc_logjac)
+    a = exp(-max(t, zero(t)))
+    b = exp(min(t, zero(t)))
+    denom = a + b
+    lj = calc_logjac ? -log1pexp(-t) - n * log1pexp(t) : zero(t)
+    return b / denom, a / denom, lj
 end
 
-function _simplex_inv_bijector!(x, y::AbstractVector)
-    K = length(y) + 1
-    @assert K > 1 "x needs to be of length greater than 1"
-    T = eltype(y)
-    ϵ = _eps(T)
-    z = LogExpFunctions.logistic(y[1] - log(T(K - 1)))
-    x[1] = _clamp((z - ϵ) / (one(T) - 2ϵ), 0, 1)
-    sum_tmp = zero(T)
-    for k in 2:(K-1)
-        z = LogExpFunctions.logistic(y[k] - log(T(K - k)))
-        sum_tmp += x[k-1]
-        x[k] = _clamp(((one(T) + ϵ) - sum_tmp) / (one(T) - 2ϵ) * z - ϵ, 0, 1)
-    end
-    sum_tmp += x[K-1]
-    x[K] = _clamp(one(T) - sum_tmp, 0, 1)
-    return x
+# Reuse one exponential for both probabilities and the log-Jacobian.
+function _simplex_step(t::AbstractFloat, n, calc_logjac)
+    positive = t >= zero(t)
+    e = exp(positive ? -t : t)
+    large = inv(one(t) + e)
+    small = e * large
+    lj = calc_logjac ? (positive ? -n * t : t) - (n + 1) * log1p(e) : zero(t)
+    return positive ? (large, small, lj) : (small, large, lj)
 end
 
-function _simplex_inv_bijector!(X, Y::AbstractMatrix)
-    K, N = size(Y, 1) + 1, size(Y, 2)
+@inline function _simplex_inv_bijector(y::AbstractVecOrMat{T}, calc_logjac::Bool) where {T}
+    K = size(y, 1) + 1
     @assert K > 1 "x needs to be of length greater than 1"
-    T = eltype(Y)
-    ϵ = _eps(T)
-    for n in 1:size(X, 2)
-        sum_tmp, z = zero(T), LogExpFunctions.logistic(Y[1, n] - log(T(K - 1)))
-        X[1, n] = _clamp((z - ϵ) / (one(T) - 2ϵ), 0, 1)
-        for k in 2:(K-1)
-            z = LogExpFunctions.logistic(Y[k, n] - log(T(K - k)))
-            sum_tmp += X[k-1, n]
-            X[k, n] = _clamp(((one(T) + ϵ) - sum_tmp) / (one(T) - 2ϵ) * z - ϵ, 0, 1)
+    x = similar(y, Base.setindex(size(y), K, 1))
+    lj = zero(T)
+    for j in axes(y, 2)
+        remaining = one(T)
+        for k in 1:(K-1)
+            t = y[k, j] - log(T(K - k))
+            p, q, logjac = _simplex_step(t, K - k, calc_logjac)
+            x[k, j] = remaining * p
+            remaining *= q
+            lj += logjac
         end
-        sum_tmp += X[K-1, n]
-        X[K, n] = _clamp(one(T) - sum_tmp, 0, 1)
+        x[K, j] = remaining
     end
-
-    return X
-end
-
-function _logabsdetjac_simplex(b::SimplexBijector, x::AbstractVector{T}) where {T}
-    ϵ = _eps(T)
-    lp = zero(T)
-
-    K = length(x)
-
-    sum_tmp = zero(eltype(x))
-    z = x[1]
-    lp += log(max(z, ϵ)) + log(max(one(T) - z, ϵ))
-    for k in 2:(K-1)
-        sum_tmp += x[k-1]
-        z = x[k] / max(one(T) - sum_tmp, ϵ)
-        lp += log(max(z, ϵ)) + log(max(one(T) - z, ϵ)) + log(max(one(T) - sum_tmp, ϵ))
-    end
-
-    return -lp
-end
-
-# Needed to avoid falling back to `with_logabsdet_jacobian` for matrix inputs.
-function _logabsdetjac_simplex(b::SimplexBijector, x::AbstractMatrix{<:Number})
-    return sum(Base.Fix1(_logabsdetjac_simplex, b), eachcol(x))
+    return x, lj
 end
