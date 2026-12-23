@@ -81,6 +81,18 @@ julia> with_logabsdet_jacobian(g, A)
 
 Notice that the unconstrained vector `C` has one fewer element than the vectorised form `B`, because the Dirichlet distribution is constrained to the simplex (i.e. its elements must sum to 1), and thus one of its elements is redundant.
 
+For bounded order statistics, Plaice uses centered stick breaking to reduce rounding at the endpoints.
+In Plaice 0.1.6, `x[2]` below rounded to `1.0`, so the round trip returned `[0.0, Inf]`.
+
+```julia
+julia> d = JointOrderStatistics(Beta(2, 2), 2);
+
+julia> y = [0.0, 4.0]; x = from_unconstrained_vec(d)(y);
+
+julia> to_unconstrained_vec(d)(x) ≈ y
+true
+```
+
 ## Why Plaice?
 
 A plaice is a flatfish, and Plaice's role is to flatten samples.

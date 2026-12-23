@@ -75,7 +75,8 @@ end
             @test lj_recon ≈ -lj
         end
         d = JointOrderStatistics(Beta(2, 2), 2)
-        @test from_unconstrained_vec(d)([0, 0]) ≈ [1 / 3, 2 / 3]
+        x1, x2 = from_unconstrained_vec(d)([0, 0])
+        @test 0 < x1 < x2 < 1
     end
 
     @testset "Long interior initialization" begin
@@ -84,14 +85,15 @@ end
         @test all(diff([10000.0f0; x; 10001.0f0]) .> 0)
     end
 
-    @testset "Affine support Jacobian" begin
+    @testset "Shifted interval tail roundtrip" begin
         d = JointOrderStatistics(Uniform(1, 5), 3)
-        x, lj = with_logabsdet_jacobian(from_unconstrained_vec(d), zeros(3))
-        _, lj_recon = with_logabsdet_jacobian(to_unconstrained_vec(d), x)
-        @test x ≈ [2, 3, 4]
-        # The triangular entries at zero are 3/4, 2/3 and 1/2.
-        @test lj ≈ -log(4)
-        @test lj_recon ≈ log(4)
+        f = from_unconstrained_vec(d)
+        y = [0.0, 0.0, 4.0]
+        x, lj = with_logabsdet_jacobian(f, y)
+        y_recon, lj_recon = with_logabsdet_jacobian(to_unconstrained_vec(d), x)
+        @test y_recon ≈ y
+        @test lj ≈ first(logabsdet(ForwardDiff.jacobian(f, y)))
+        @test lj_recon ≈ -lj
     end
 end
 
