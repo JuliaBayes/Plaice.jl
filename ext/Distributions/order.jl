@@ -9,17 +9,14 @@ Plaice.from_unconstrained_vec(d::D.OrderStatistic) = Plaice.from_unconstrained_v
 
 # Use the base scalar map to choose a chart for the ordered vector.
 Plaice.to_vec(::D.JointOrderStatistics) = Plaice.TypedIdentity()
-function Plaice.to_unconstrained_vec(d::D.JointOrderStatistics)
-    b = Plaice.scalar_to_scalar_bijector(d.dist)
-    # Distributions uses Float64 literals for Beta's fixed support.
-    if d.dist isa D.Beta &&
-       b isa Plaice.Untruncate{Float64,Float64} &&
-       b.lower == 0.0 &&
-       b.upper == 1.0
-        b = Plaice.Untruncate(0, 1)
-    end
-    return Plaice.joint_order_wrap(b)
-end
+Plaice.to_unconstrained_vec(d::D.JointOrderStatistics) =
+    Plaice.joint_order_wrap(Plaice.scalar_to_scalar_bijector(d.dist))
+
+# Distributions uses Float64 literals for these fixed bounds. Keep Float32 inputs narrow.
+const UNIT_INTERVAL_UNIVARIATES = Union{D.Beta,D.KSOneSided,D.LogitNormal,D.NoncentralBeta}
+Plaice.to_unconstrained_vec(::D.JointOrderStatistics{<:UNIT_INTERVAL_UNIVARIATES}) =
+    Plaice.joint_order_wrap(Untruncate(0, 1))
+
 Plaice.from_vec(::D.JointOrderStatistics) = Plaice.TypedIdentity()
 Plaice.from_unconstrained_vec(d::D.JointOrderStatistics) =
     Plaice.inverse(Plaice.to_unconstrained_vec(d))

@@ -67,57 +67,46 @@ inverse(m::InverseJointOrderWrap) = JointOrderWrap(inverse(m.bijector))
 
 struct JointIntervalOrderWrap{B<:Union{Truncate,Untruncate}} <: AbstractBijector
     bijector::B
-    use_support_gaps::Bool
 end
 
 joint_order_wrap(b::ScalarToScalarBijector) = JointOrderWrap(b)
-function joint_order_wrap(b::Untruncate)
-    lower, upper = promote(b.lower, b.upper)
-    width = upper - lower
-    usable = lower < upper && isfinite(width) && width > zero(width)
-    return JointIntervalOrderWrap(b, usable)
-end
+joint_order_wrap(b::Untruncate) = JointIntervalOrderWrap(b)
+inverse(m::JointIntervalOrderWrap) = JointIntervalOrderWrap(inverse(m.bijector))
 
-inverse(m::JointIntervalOrderWrap) =
-    JointIntervalOrderWrap(inverse(m.bijector), m.use_support_gaps)
-
-# Keep both tails without subtracting either from one.
-function _ordered_stick(t)
-    positive = t >= zero(t)
-    e = exp(ifelse(positive, -t, t))
-    large = inv(one(e) + e)
-    small = e * large
-    logdenom = log1p(e)
-    p = ifelse(positive, large, small)
-    q = ifelse(positive, small, large)
-    logp = ifelse(positive, zero(t), t) - logdenom
-    logq = ifelse(positive, -t, zero(t)) - logdenom
-    return p, q, logp, logq
+function has_finite_width(b::Union{Truncate,Untruncate})
+    width = b.upper - b.lower
+    return isfinite(width) && width > zero(width)
 end
 
 function with_logabsdet_jacobian(
     m::JointIntervalOrderWrap{<:Truncate},
     y::AbstractVector{T},
 ) where {T<:Number}
-    if !m.use_support_gaps
-        return with_logabsdet_jacobian(InverseJointOrderWrap(m.bijector), y)
-    end
     lower, upper = m.bijector.lower, m.bijector.upper
-    R = promote_type(T, typeof(lower), typeof(upper))
+    R = float(promote_type(T, typeof(lower), typeof(upper)))
+    if !has_finite_width(m.bijector)
+        x, lj = with_logabsdet_jacobian(InverseJointOrderWrap(m.bijector), y)
+        return x, convert(R, lj)
+    end
     x = similar(y, R)
     previous, upper = convert(R, lower), convert(R, upper)
     logremaining = log(upper - previous)
     lj = zero(R)
     n = length(y)
     for (k, i) in enumerate(eachindex(y))
-        t = convert(R, y[i]) - log(convert(R, n - k + 1))
-        p, q, logp, logq = _ordered_stick(t)
-        lj += logremaining + logp + logq
-        logremaining += logq
+        t = y[i] - log(convert(R, n - k + 1))
+        # Only the smaller tail is needed to place the point.
+        right = t >= zero(t)
+        u = ifelse(right, -t, t)
+        tail = logistic(u)
+        logdenom = log1pexp(u)
+        lj += logremaining + u - 2 * logdenom
+        logremaining += ifelse(right, u, zero(u)) - logdenom
         # Use the rounded point as the next bound so rounding errors cannot accumulate
         # past the upper endpoint on a shifted interval.
         remaining = upper - previous
-        previous = ifelse(p <= q, muladd(remaining, p, previous), upper - remaining * q)
+        previous =
+            ifelse(right, upper - remaining * tail, muladd(remaining, tail, previous))
         x[i] = previous
     end
     return x, lj
@@ -127,11 +116,12 @@ function with_logabsdet_jacobian(
     m::JointIntervalOrderWrap{<:Untruncate},
     x::AbstractVector{T},
 ) where {T<:Number}
-    if !m.use_support_gaps
-        return with_logabsdet_jacobian(JointOrderWrap(m.bijector), x)
-    end
     lower, upper = m.bijector.lower, m.bijector.upper
-    R = promote_type(T, typeof(lower), typeof(upper))
+    R = float(promote_type(T, typeof(lower), typeof(upper)))
+    if !has_finite_width(m.bijector)
+        y, lj = with_logabsdet_jacobian(JointOrderWrap(m.bijector), x)
+        return y, convert(R, lj)
+    end
     y = similar(x, R)
     previous, upper = convert(R, lower), convert(R, upper)
     lj = log(upper - previous)

@@ -60,15 +60,22 @@ joint_test_adtypes = [
 end
 
 @testset "Bounded joint order gaps" begin
-    @testset "Beta tail roundtrip" begin
-        for T in (Float32, Float64)
-            d = JointOrderStatistics(Beta(T(2), T(2)), 2)
+    @testset "Unit interval tail roundtrip" begin
+        for T in (Float32, Float64),
+            base in
+            (Beta(T(2), T(2)), KSOneSided(5), LogitNormal(), NoncentralBeta(2, 3, 1))
+
+            d = JointOrderStatistics(base, 2)
             y = T[0, 4]
-            x, lj = with_logabsdet_jacobian(from_unconstrained_vec(d), y)
-            y_recon, lj_recon = with_logabsdet_jacobian(to_unconstrained_vec(d), x)
+            x, lj = @inferred with_logabsdet_jacobian(from_unconstrained_vec(d), y)
+            y_recon, lj_recon =
+                @inferred with_logabsdet_jacobian(to_unconstrained_vec(d), x)
             @test eltype(x) === eltype(y_recon) === typeof(lj) === typeof(lj_recon) === T
             @test y_recon ≈ y
+            @test lj_recon ≈ -lj
         end
+        d = JointOrderStatistics(Beta(2, 2), 2)
+        @test from_unconstrained_vec(d)([0, 0]) ≈ [1 / 3, 2 / 3]
     end
 
     @testset "Long interior initialization" begin
