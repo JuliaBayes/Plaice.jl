@@ -72,9 +72,9 @@ end
     end
 
     @testset "Long interior initialization" begin
-        d = JointOrderStatistics(Beta(2, 2), 64)
-        x = from_unconstrained_vec(d)(zeros(64))
-        @test all(diff([0; x; 1]) .> 0)
+        d = JointOrderStatistics(Uniform(10000.0f0, 10001.0f0), 80)
+        x = from_unconstrained_vec(d)(zeros(Float32, 80))
+        @test all(diff([10000.0f0; x; 10001.0f0]) .> 0)
     end
 
     @testset "Affine support Jacobian" begin

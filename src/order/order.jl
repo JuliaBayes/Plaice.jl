@@ -106,8 +106,7 @@ function with_logabsdet_jacobian(
     R = promote_type(T, typeof(lower), typeof(upper))
     x = similar(y, R)
     previous, upper = convert(R, lower), convert(R, upper)
-    remaining = upper - previous
-    logremaining = log(remaining)
+    logremaining = log(upper - previous)
     lj = zero(R)
     n = length(y)
     for (k, i) in enumerate(eachindex(y))
@@ -115,11 +114,11 @@ function with_logabsdet_jacobian(
         p, q, logp, logq = _ordered_stick(t)
         lj += logremaining + logp + logq
         logremaining += logq
-        next_remaining = remaining * q
-        # Reconstruct from the nearer end of the remaining interval.
-        current = ifelse(p <= q, muladd(remaining, p, previous), upper - next_remaining)
-        x[i] = current
-        previous, remaining = current, next_remaining
+        # Use the rounded point as the next bound so rounding errors cannot accumulate
+        # past the upper endpoint on a shifted interval.
+        remaining = upper - previous
+        previous = ifelse(p <= q, muladd(remaining, p, previous), upper - remaining * q)
+        x[i] = previous
     end
     return x, lj
 end
