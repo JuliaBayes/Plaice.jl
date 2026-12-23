@@ -15,6 +15,7 @@ Pkg.add("Reactant")
 using Plaice
 using Plaice: Truncate, Untruncate, Exp, Log
 using Reactant: Reactant, @jit
+using Distributions: Dirichlet
 using Enzyme: Enzyme
 using ForwardDiff: ForwardDiff
 using Test
@@ -77,6 +78,33 @@ end
         test_traced_params(b -> Exp(b, sign), (1.0,), y)
         test_traced_params(b -> Log(b, sign), (1.0,), Exp(1.0, sign)(y))
     end
+end
+
+@testset "Reactant: simplex without scalar indexing" begin
+    Reactant.allowscalar(false)
+    b = to_unconstrained_vec(Dirichlet(ones(3)))
+    x = [0.25, 0.75, eps()^2]
+    for xs in (x, hcat(x, [0.2, 0.3, 0.5])), (f, v) in ((b, xs), (inverse(b), b(xs)))
+        vr = traced(v)
+        expected, expected_ladj = with_logabsdet_jacobian(f, v)
+        result, ladj = @jit with_logabsdet_jacobian(f, vr)
+        @test all(isapprox.(Array(result), expected))
+        @test Float64(ladj) ≈ expected_ladj
+
+        function objective(z)
+            y, lj = with_logabsdet_jacobian(f, z)
+            return sum(abs2, y) + lj
+        end
+        grad = @jit Enzyme.gradient(Enzyme.Reverse, objective, vr)
+        @test all(isapprox.(Array(only(grad)), ForwardDiff.gradient(objective, v)))
+    end
+
+    empty_batch = traced(zeros(3, 0))
+    y, lj = @jit with_logabsdet_jacobian(b, empty_batch)
+    xnew, ilj = @jit with_logabsdet_jacobian(inverse(b), y)
+    @test size(y) == (2, 0)
+    @test size(xnew) == (3, 0)
+    @test Float64(lj) == Float64(ilj) == 0
 end
 
 end # module PlaiceReactantTests

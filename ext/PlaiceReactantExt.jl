@@ -4,7 +4,35 @@ using Plaice
 using Enzyme
 using Reactant
 using Test
+using LogExpFunctions: log1pexp
 import DifferentiationInterface as DI
+
+const TracedVecOrMat = AbstractVecOrMat{<:Reactant.TracedRNumber}
+
+function Plaice._simplex_bijector(x::TracedVecOrMat, ::Plaice.SimplexBijector)
+    K = size(x, 1)
+    @assert K > 1 "x needs to be of length greater than 1"
+    isempty(x) && return reshape(x, K - 1, 0)
+    T = eltype(x)
+    # Sum from the end so small tails survive even when the prefix rounds to one.
+    tails = reverse(cumsum(reverse(x; dims=1); dims=1); dims=1)
+    head = selectdim(x, 1, 1:(K-1))
+    remaining = selectdim(tails, 1, 2:K)
+    return Plaice._simplex_logratio.(head, remaining) .+ log.(T.((K-1):-1:1))
+end
+
+function Plaice._simplex_inv_bijector(y::TracedVecOrMat, calc_logjac::Bool)
+    d = size(y, 1)
+    @assert d > 0 "x needs to be of length greater than 1"
+    T = eltype(y)
+    isempty(y) && return reshape(y, d + 1, 0), zero(T)
+    t = y .- log.(T.(d:-1:1))
+    # Accumulate log remaining mass and take all of it in the final component.
+    log_remaining = -cumsum(log1pexp.(t); dims=1)
+    zero_row = zero(selectdim(y, 1, 1:1))
+    logx = vcat(zero_row, log_remaining) .- vcat(log1pexp.(-t), zero_row)
+    return exp.(logx), calc_logjac ? sum(logx) : zero(T)
+end
 
 function Plaice.test_reactant(d)
     x = Plaice.rand_safe_ad(d)
