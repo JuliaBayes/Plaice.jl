@@ -4,7 +4,32 @@ using Plaice
 using Enzyme
 using Reactant
 using Test
+using LogExpFunctions: log1pexp
 import DifferentiationInterface as DI
+
+# These avoid the scalar indexing in the generic methods.
+const TracedVec = AbstractVector{<:Reactant.TracedRNumber}
+
+function Plaice._simplex_bijector(x::TracedVec, ::Plaice.SimplexBijector)
+    K = length(x)
+    @assert K > 1 "x needs to be of length greater than 1"
+    T = eltype(x)
+    # Sum from the end so small tails survive even when the prefix rounds to one.
+    tails = reverse(cumsum(reverse(x)))
+    return Plaice._simplex_logratio.(x[1:(K-1)], tails[2:K]) .+ log.(T.((K-1):-1:1))
+end
+
+function Plaice._simplex_inv_bijector(y::TracedVec, calc_logjac::Bool)
+    d = length(y)
+    @assert d > 0 "x needs to be of length greater than 1"
+    T = eltype(y)
+    t = y .- log.(T.(d:-1:1))
+    # Accumulate log remaining mass and take all of it in the final component.
+    log_remaining = -cumsum(log1pexp.(t))
+    z = zero(y[1:1])
+    logx = vcat(z, log_remaining) .- vcat(log1pexp.(-t), z)
+    return exp.(logx), calc_logjac ? sum(logx) : zero(T)
+end
 
 function Plaice.test_reactant(d)
     x = Plaice.rand_safe_ad(d)
