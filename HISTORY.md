@@ -2,6 +2,8 @@
 
 Use centered stick breaking for joint order statistics with finite interval bounds, improving numerical stability.
 
+Prevent the bijectors for univariate distributions on the unit interval (most notably `Beta`) from promoting samples to Float64.
+
 # 0.1.6
 
 `Plaice.test_reactant` (and anything that calls it, e.g. `Plaice.test_all`) now skip testing gradients for discrete distributions.
