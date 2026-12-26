@@ -59,4 +59,42 @@ joint_test_adtypes = [
     end
 end
 
+@testset "Bounded joint order gaps" begin
+    @testset "Unit interval tail roundtrip" begin
+        for T in (Float32, Float64),
+            base in
+            (Beta(T(2), T(2)), KSOneSided(5), LogitNormal(), NoncentralBeta(2, 3, 1))
+
+            d = JointOrderStatistics(base, 2)
+            y = T[0, 4]
+            x, lj = @inferred with_logabsdet_jacobian(from_unconstrained_vec(d), y)
+            y_recon, lj_recon =
+                @inferred with_logabsdet_jacobian(to_unconstrained_vec(d), x)
+            @test eltype(x) === eltype(y_recon) === typeof(lj) === typeof(lj_recon) === T
+            @test y_recon ≈ y
+            @test lj_recon ≈ -lj
+        end
+        d = JointOrderStatistics(Beta(2, 2), 2)
+        x1, x2 = from_unconstrained_vec(d)([0, 0])
+        @test 0 < x1 < x2 < 1
+    end
+
+    @testset "Long interior initialization" begin
+        d = JointOrderStatistics(Uniform(10000.0f0, 10001.0f0), 80)
+        x = from_unconstrained_vec(d)(zeros(Float32, 80))
+        @test all(diff([10000.0f0; x; 10001.0f0]) .> 0)
+    end
+
+    @testset "Shifted interval tail roundtrip" begin
+        d = JointOrderStatistics(Uniform(1, 5), 3)
+        f = from_unconstrained_vec(d)
+        y = [0.0, 0.0, 4.0]
+        x, lj = with_logabsdet_jacobian(f, y)
+        y_recon, lj_recon = with_logabsdet_jacobian(to_unconstrained_vec(d), x)
+        @test y_recon ≈ y
+        @test lj ≈ first(logabsdet(ForwardDiff.jacobian(f, y)))
+        @test lj_recon ≈ -lj
+    end
+end
+
 end # module PlaiceOrderTests
