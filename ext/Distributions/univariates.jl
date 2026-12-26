@@ -80,6 +80,11 @@ function Plaice.scalar_to_scalar_bijector(
     return Log(s > 0 ? minimum(d) : maximum(d), s)
 end
 
+# In Distributions.jl, `minimum(d)` and `maximum(d)` always return Float64 even if the
+# distribution's parameters are e.g. Float32. This prevents unnecessary promotion
+const UNIT_INTERVAL_UNIVARIATES = Union{D.Beta,D.KSOneSided,D.LogitNormal,D.NoncentralBeta}
+Plaice.scalar_to_scalar_bijector(::UNIT_INTERVAL_UNIVARIATES) = Untruncate(0, 1)
+
 # This is the fallback option for all other univariate continuous distributions.
 function Plaice.scalar_to_scalar_bijector(d::D.ContinuousUnivariateDistribution)
     return Untruncate(minimum(d), maximum(d))

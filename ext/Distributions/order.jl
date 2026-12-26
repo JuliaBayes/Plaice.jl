@@ -7,15 +7,11 @@ Plaice.from_unconstrained_vec(d::D.OrderStatistic) = Plaice.from_unconstrained_v
 # We don't need to implement the other methods as OrderStatistic is a subtype of
 # UnivariateDistribution, so we can just use the default methods.
 
-# Use the base scalar map to choose a chart for the ordered vector.
+# `d.dist` is always a UnivariateDistribution, so `scalar_to_scalar_bijector` is always
+# defined
 Plaice.to_vec(::D.JointOrderStatistics) = Plaice.TypedIdentity()
 Plaice.to_unconstrained_vec(d::D.JointOrderStatistics) =
     Plaice.joint_order_wrap(Plaice.scalar_to_scalar_bijector(d.dist))
-
-# Distributions uses Float64 literals for these fixed bounds. Keep Float32 inputs narrow.
-const UNIT_INTERVAL_UNIVARIATES = Union{D.Beta,D.KSOneSided,D.LogitNormal,D.NoncentralBeta}
-Plaice.to_unconstrained_vec(::D.JointOrderStatistics{<:UNIT_INTERVAL_UNIVARIATES}) =
-    Plaice.joint_order_wrap(Untruncate(0, 1))
 
 Plaice.from_vec(::D.JointOrderStatistics) = Plaice.TypedIdentity()
 Plaice.from_unconstrained_vec(d::D.JointOrderStatistics) =

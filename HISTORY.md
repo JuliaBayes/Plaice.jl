@@ -1,6 +1,6 @@
-# Unreleased
+# 0.1.7
 
-Use centered stick breaking for joint order statistics with finite interval bounds. This changes their unconstrained coordinates. To migrate saved coordinates, decode them using `from_unconstrained_vec(d)` in the earlier Plaice version. Encode the constrained points using `to_unconstrained_vec(d)` in the new version. Finite precision can still collapse points close to each other or a support endpoint.
+Use centered stick breaking for joint order statistics with finite interval bounds, improving numerical stability.
 
 # 0.1.6
 

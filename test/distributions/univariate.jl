@@ -151,6 +151,22 @@ heterogeneous_mixtures = [
             @test u(x) == y
         end
     end
+
+    @testset "f32" begin
+        @testset "$d" for d in (
+            Beta(2.0f0, 2.0f0),
+            # LogitNormal(0.0f0, 1.0f0), # rand(dist) returns f64(!!)
+            NoncentralBeta(2.0f0, 3.0f0, 1.0f0),
+        )
+            x = rand(d)
+            @test x isa Float32 # Sanity check.
+            y = Plaice.to_unconstrained_vec(d)(x)
+            @test y isa Vector{Float32}
+            x2 = Plaice.from_unconstrained_vec(d)(y)
+            @test x2 isa Float32
+            @test x2 ≈ x
+        end
+    end
 end
 
 end # module PlaiceUnivariateTests
