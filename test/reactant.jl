@@ -14,12 +14,14 @@ Pkg.add("Reactant")
 
 using Plaice
 using Plaice: Truncate, Untruncate, Exp, Log, SimplexBijector
-using Reactant: Reactant, @jit, @allowscalar
+using Reactant: Reactant, @jit
 using Enzyme: Enzyme
 using ForwardDiff: ForwardDiff
 using Test
 
-traced(x) = Reactant.to_rarray(x; track_numbers=true)
+# Stricter version of `isapprox(xs, ys)`, which compares each pair of elements separately,
+# in addition to the usual norm. This ensures that errors in small elements aren't masked.
+elementwise_isapprox(xs, ys) = xs ≈ ys && all(isapprox.(xs, ys))
 
 """
     test_traced_params(bijector_constructor, params, x)
@@ -35,8 +37,9 @@ function test_traced_params(bijector_constructor, params, x)
     wladj(ps, x) = Plaice.with_logabsdet_jacobian(bijector_constructor(ps...), x)
 
     @testset "$(bijector_constructor(params...)) at $x" begin
-        ps_r = map(traced, params)
-        x_r = traced(x)
+        # Need `track_numbers=true` as plain numbers are not traced by default.
+        ps_r = map(p -> Reactant.to_rarray(p; track_numbers=true), params)
+        x_r = Reactant.to_rarray(x; track_numbers=true)
 
         @testset "transform" begin
             @test Float64(@jit transform(ps_r, x_r)) ≈ transform(params, x)
@@ -80,19 +83,24 @@ end
 end
 
 @testset "Reactant: SimplexBijector" begin
+    Reactant.allowscalar(false)
     b = SimplexBijector()
-    x = [0.2, 0.3, 0.5]
-    @testset "$name" for (name, f, v) in (("forward", b, x), ("inverse", inverse(b), b(x)))
-        v_r = traced(v)
+    @testset "$name at $v" for x in (
+            [0.2, 0.3, 0.5],
+            [0.25, 0.75, eps()^2], # check that small components aren't lost
+        ),
+        (name, f, v) in (("forward", b, x), ("inverse", inverse(b), b(x)))
+
+        v_r = Reactant.to_rarray(v)
 
         @testset "transform" begin
-            @test Array(@allowscalar @jit f(v_r)) ≈ f(v)
+            @test elementwise_isapprox(Array(@jit f(v_r)), f(v))
         end
 
         @testset "with_logabsdet_jacobian" begin
             expected_y, expected_ladj = with_logabsdet_jacobian(f, v)
-            y, ladj = @allowscalar @jit with_logabsdet_jacobian(f, v_r)
-            @test Array(y) ≈ expected_y
+            y, ladj = @jit with_logabsdet_jacobian(f, v_r)
+            @test elementwise_isapprox(Array(y), expected_y)
             @test Float64(ladj) ≈ expected_ladj
         end
 
@@ -102,8 +110,8 @@ end
                 y, ladj = with_logabsdet_jacobian(f, z)
                 return sum(abs2, y) + ladj
             end
-            result = @allowscalar @jit Enzyme.gradient(Enzyme.Reverse, g, v_r)
-            @test Array(only(result)) ≈ ForwardDiff.gradient(g, v)
+            result = @jit Enzyme.gradient(Enzyme.Reverse, g, v_r)
+            @test elementwise_isapprox(Array(only(result)), ForwardDiff.gradient(g, v))
         end
     end
 end
