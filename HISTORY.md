@@ -1,3 +1,7 @@
+# 0.1.9
+
+Allow simplex transforms to be used with Reactant without requiring `@allowscalar`. (#47)
+
 # 0.1.8
 
 Compute simplex transforms (and the associated log-Jacobian) more accurately for very small components. (#45, #27)
