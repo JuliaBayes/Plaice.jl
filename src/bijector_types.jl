@@ -1,10 +1,3 @@
-# ---- Helpers ----
-
-# Equivalent to `sum(f, x; init=zero_value)`, but the sum-with-init-kwarg is slower under AD
-# (and VERY much slower under Mooncake in particular). See
-# https://github.com/JuliaBayes/Wren.jl/pull/326.
-@inline _sum_or_zero(f, x, zero_value) = isempty(x) ? zero_value : sum(f, x)
-
 # ---- is_monotonically_increasing / is_monotonically_decreasing ----
 
 """
@@ -34,7 +27,7 @@ struct SimplexBijector <: AbstractBijector end
 inverse(::SimplexBijector) = InverseSimplexBijector()
 
 function with_logabsdet_jacobian(b::SimplexBijector, x)
-    return _simplex_bijector(x, b), -_sum_or_zero(log, x, zero(eltype(x)))
+    return _simplex_bijector(x, b), -sum(log, x)
 end
 
 struct InverseSimplexBijector <: AbstractBijector end
@@ -43,10 +36,8 @@ inverse(::InverseSimplexBijector) = SimplexBijector()
 (::InverseSimplexBijector)(y) = first(_simplex_inv_bijector(y, false))
 with_logabsdet_jacobian(::InverseSimplexBijector, y) = _simplex_inv_bijector(y, true)
 
-function _simplex_bijector(x::AbstractArray, b::SimplexBijector)
-    sz = size(x)
-    K = size(x, 1)
-    y = similar(x, Base.setindex(sz, K - 1, 1))
+function _simplex_bijector(x::AbstractVector{<:Number}, b::SimplexBijector)
+    y = similar(x, length(x) - 1)
     _simplex_bijector!(y, x, b)
     return y
 end
@@ -57,8 +48,8 @@ function _simplex_logratio(x::AbstractFloat, remaining::AbstractFloat)
     return x <= remaining ? log(x / remaining) : -log(remaining / x)
 end
 
-# Vector implementation.
-function _simplex_bijector!(y, x::AbstractVector, ::SimplexBijector)
+function _simplex_bijector!(y, x::AbstractVector{<:Number}, ::SimplexBijector)
+    Base.require_one_based_indexing(y, x)
     K = length(x)
     @assert K > 1 "x needs to be of length greater than 1"
     T = eltype(x)
@@ -69,22 +60,6 @@ function _simplex_bijector!(y, x::AbstractVector, ::SimplexBijector)
         remaining += x[k]
     end
     return y
-end
-
-# Matrix implementation.
-function _simplex_bijector!(Y, X::AbstractMatrix, ::SimplexBijector)
-    K, N = size(X, 1), size(X, 2)
-    @assert K > 1 "x needs to be of length greater than 1"
-    T = eltype(X)
-    for n in 1:size(X, 2)
-        remaining = X[K, n]
-        for k in (K-1):-1:1
-            Y[k, n] = _simplex_logratio(X[k, n], remaining) + log(T(K - k))
-            remaining += X[k, n]
-        end
-    end
-
-    return Y
 end
 
 # Each centered logit contributes log(p) + n * log(q), where n entries share
@@ -107,21 +82,23 @@ function _simplex_step(t::AbstractFloat, n, calc_logjac)
     return positive ? (large, small, lj) : (small, large, lj)
 end
 
-@inline function _simplex_inv_bijector(y::AbstractVecOrMat{T}, calc_logjac::Bool) where {T}
-    K = size(y, 1) + 1
+@inline function _simplex_inv_bijector(
+    y::AbstractVector{T},
+    calc_logjac::Bool,
+) where {T<:Number}
+    Base.require_one_based_indexing(y)
+    K = length(y) + 1
     @assert K > 1 "x needs to be of length greater than 1"
-    x = similar(y, Base.setindex(size(y), K, 1))
+    x = similar(y, K)
     lj = zero(T)
-    for j in axes(y, 2)
-        remaining = one(T)
-        for k in 1:(K-1)
-            t = y[k, j] - log(T(K - k))
-            p, q, logjac = _simplex_step(t, K - k, calc_logjac)
-            x[k, j] = remaining * p
-            remaining *= q
-            lj += logjac
-        end
-        x[K, j] = remaining
+    remaining = one(T)
+    for k in 1:(K-1)
+        t = y[k] - log(T(K - k))
+        p, q, logjac = _simplex_step(t, K - k, calc_logjac)
+        x[k] = remaining * p
+        remaining *= q
+        lj += logjac
     end
+    x[K] = remaining
     return x, lj
 end
