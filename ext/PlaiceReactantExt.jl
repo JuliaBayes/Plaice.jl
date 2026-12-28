@@ -48,9 +48,9 @@ function Plaice.test_reactant(d)
             end
 
             @testset "gradient: reverse transform" begin
-                # Have to use sum to collapse to scalar since jacobian doesn't work inside
-                # Reactant. https://github.com/EnzymeAD/Reactant.jl/pull/2839
-                sum_rvs(v) = sum(frvs(v))
+                # The unweighted sum is constant on a simplex, so its gradient only
+                # compares rounding errors. Give each component a different weight.
+                sum_rvs(v) = sum(eachindex(xvec) .* frvs(v))
                 ref_grad = DI.gradient(sum_rvs, Plaice.ref_adtype, yvec)
                 result = @allowscalar @jit Enzyme.gradient(Enzyme.Reverse, sum_rvs, yvec_r)
                 @test Array(only(result)) ≈ ref_grad
