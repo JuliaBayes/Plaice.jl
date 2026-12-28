@@ -1,3 +1,10 @@
+# ---- Helpers ----
+
+# Equivalent to `sum(f, x; init=zero_value)`, but the sum-with-init-kwarg is slower under AD
+# (and VERY much slower under Mooncake in particular). See
+# https://github.com/JuliaBayes/Wren.jl/pull/326.
+@inline _sum_or_zero(f, x, zero_value) = isempty(x) ? zero_value : sum(f, x)
+
 # ---- is_monotonically_increasing / is_monotonically_decreasing ----
 
 """
@@ -27,7 +34,7 @@ struct SimplexBijector <: AbstractBijector end
 inverse(::SimplexBijector) = InverseSimplexBijector()
 
 function with_logabsdet_jacobian(b::SimplexBijector, x)
-    return _simplex_bijector(x, b), -sum(log, x; init=zero(eltype(x)))
+    return _simplex_bijector(x, b), -_sum_or_zero(log, x, zero(eltype(x)))
 end
 
 struct InverseSimplexBijector <: AbstractBijector end
