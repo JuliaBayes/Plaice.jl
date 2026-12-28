@@ -82,9 +82,12 @@ end
 @testset "Reactant: SimplexBijector" begin
     Reactant.allowscalar(false)
     b = SimplexBijector()
-    # The first two components sum to one, but the remaining mass is positive.
-    x = [0.25, 0.75, eps()^2]
-    @testset "$name" for (name, f, v) in (("forward", b, x), ("inverse", inverse(b), b(x)))
+    @testset "$name at $v" for x in (
+            [0.2, 0.3, 0.5],
+            [0.25, 0.75, eps()^2], # check that small components aren't lost
+        ),
+        (name, f, v) in (("forward", b, x), ("inverse", inverse(b), b(x)))
+
         v_r = traced(v)
 
         @testset "transform" begin

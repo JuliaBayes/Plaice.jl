@@ -7,10 +7,11 @@ using Test
 using LogExpFunctions: log1pexp
 import DifferentiationInterface as DI
 
-# These avoid the scalar indexing in the generic methods.
-const TracedVec = AbstractVector{<:Reactant.TracedRNumber}
-
-function Plaice._simplex_bijector(x::TracedVec, ::Plaice.SimplexBijector)
+# These simplex methods avoid the scalar indexing in the generic ones.
+function Plaice._simplex_bijector(
+    x::AbstractVector{<:Reactant.TracedRNumber},
+    ::Plaice.SimplexBijector,
+)
     K = length(x)
     @assert K > 1 "x needs to be of length greater than 1"
     T = eltype(x)
@@ -19,7 +20,10 @@ function Plaice._simplex_bijector(x::TracedVec, ::Plaice.SimplexBijector)
     return Plaice._simplex_logratio.(x[1:(K-1)], tails[2:K]) .+ log.(T.((K-1):-1:1))
 end
 
-function Plaice._simplex_inv_bijector(y::TracedVec, calc_logjac::Bool)
+function Plaice._simplex_inv_bijector(
+    y::AbstractVector{<:Reactant.TracedRNumber},
+    calc_logjac::Bool,
+)
     d = length(y)
     @assert d > 0 "x needs to be of length greater than 1"
     T = eltype(y)
