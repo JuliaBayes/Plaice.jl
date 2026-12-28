@@ -1,16 +1,20 @@
+# 0.1.8
+
+Compute simplex transforms (and the associated log-Jacobian) more accurately for very small components. (#45, #27)
+
 # 0.1.7
 
-Use centered stick breaking for joint order statistics with finite interval bounds, improving numerical stability.
+Use centered stick breaking for joint order statistics with finite interval bounds, improving numerical stability. (#35)
 
-Prevent the bijectors for univariate distributions on the unit interval (most notably `Beta`) from promoting samples to Float64.
+Prevent the bijectors for univariate distributions on the unit interval (most notably `Beta`) from promoting samples to Float64. (#35)
 
 # 0.1.6
 
-`Plaice.test_reactant` (and anything that calls it, e.g. `Plaice.test_all`) now skip testing gradients for discrete distributions.
+`Plaice.test_reactant` (and anything that calls it, e.g. `Plaice.test_all`) now skip testing gradients for discrete distributions. (#38)
 
 # 0.1.5
 
-The `Truncate` and `Untruncate` bijectors now work even if their parameters are traced Reactant numbers.
+The `Truncate` and `Untruncate` bijectors now work even if their parameters are traced Reactant numbers. (#36, #37)
 
 # 0.1.4
 
