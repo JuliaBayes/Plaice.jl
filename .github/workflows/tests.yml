@@ -49,7 +49,18 @@ jobs:
         with:
           version: ${{ matrix.runner.version }}
 
+      # Make caches reusable across runners with different CPUs. See
+      # https://github.com/JuliaBayes/Wren.jl/pull/421
+      - name: Set JULIA_CPU_TARGET
+        if: runner.arch == 'X64'
+        shell: bash
+        run: |
+          echo 'JULIA_CPU_TARGET=generic;sandybridge,-xsaveopt,clone_all;haswell,-rdrnd,base(1)' >> "$GITHUB_ENV"
+
       - uses: julia-actions/cache@9353db09a0f2bbbdec6f41791918c75d37391b36 # 3.5.0
+        with:
+          # Reduce cache size to reduce premature evictions.
+          cache-artifacts: false
 
       - name: Resolve optional Reactant test dependency
         if: runner.os != 'Windows'
