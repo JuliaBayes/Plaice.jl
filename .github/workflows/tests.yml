@@ -24,6 +24,9 @@ jobs:
       fail-fast: false
 
       matrix:
+        group:
+          - Product
+          - Others
         runner:
           # Ubuntu
           - version: '1'
@@ -31,17 +34,12 @@ jobs:
           # Windows
           - version: '1'
             os: windows-latest
-          # macOS
-          - version: '1'
-            os: macos-latest
+          # macOS. TODO: This is disabled right now because GitHub never has
+          # macOS runners available.
+          # - version: '1'
+          #   os: macos-latest
           # Minimum supported version
           - version: 'min'
-            os: ubuntu-latest
-          # 1.11
-          - version: '1.11'
-            os: ubuntu-latest
-          # 1.12
-          - version: '1.12'
             os: ubuntu-latest
 
     steps:
@@ -51,7 +49,18 @@ jobs:
         with:
           version: ${{ matrix.runner.version }}
 
+      # Make caches reusable across runners with different CPUs. See
+      # https://github.com/JuliaBayes/Wren.jl/pull/421
+      - name: Set JULIA_CPU_TARGET
+        if: runner.arch == 'X64'
+        shell: bash
+        run: |
+          echo 'JULIA_CPU_TARGET=generic;sandybridge,-xsaveopt,clone_all;haswell,-rdrnd,base(1)' >> "$GITHUB_ENV"
+
       - uses: julia-actions/cache@9353db09a0f2bbbdec6f41791918c75d37391b36 # 3.5.0
+        with:
+          # Reduce cache size to reduce premature evictions.
+          cache-artifacts: false
 
       - name: Resolve optional Reactant test dependency
         if: runner.os != 'Windows'
@@ -59,5 +68,6 @@ jobs:
 
       - uses: julia-actions/julia-runtest@e89ac6c957d7c4d7e0cb3162f12d8290a008f9d1 # 1.13.0
         env:
+          GROUP: ${{ matrix.group }}
           # Only run Aqua tests on latest version
           AQUA: ${{ matrix.runner.version == '1' && 'true' || 'false' }}

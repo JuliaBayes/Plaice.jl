@@ -13,8 +13,8 @@ using Pkg
 Pkg.add("Reactant")
 
 using Plaice
-using Plaice: Truncate, Untruncate, Exp, Log
-using Reactant: Reactant, @jit
+using Plaice: Truncate, Untruncate, Exp, Log, SimplexBijector
+using Reactant: Reactant, @jit, @allowscalar
 using Enzyme: Enzyme
 using ForwardDiff: ForwardDiff
 using Test
@@ -76,6 +76,35 @@ end
         y = 0.3
         test_traced_params(b -> Exp(b, sign), (1.0,), y)
         test_traced_params(b -> Log(b, sign), (1.0,), Exp(1.0, sign)(y))
+    end
+end
+
+@testset "Reactant: SimplexBijector" begin
+    b = SimplexBijector()
+    x = [0.2, 0.3, 0.5]
+    @testset "$name" for (name, f, v) in (("forward", b, x), ("inverse", inverse(b), b(x)))
+        v_r = traced(v)
+
+        @testset "transform" begin
+            @test Array(@allowscalar @jit f(v_r)) ≈ f(v)
+        end
+
+        @testset "with_logabsdet_jacobian" begin
+            expected_y, expected_ladj = with_logabsdet_jacobian(f, v)
+            y, ladj = @allowscalar @jit with_logabsdet_jacobian(f, v_r)
+            @test Array(y) ≈ expected_y
+            @test Float64(ladj) ≈ expected_ladj
+        end
+
+        @testset "gradient" begin
+            # Use sum(abs2, y) rather than sum(y), since the latter is constant on a simplex.
+            function g(z)
+                y, ladj = with_logabsdet_jacobian(f, z)
+                return sum(abs2, y) + ladj
+            end
+            result = @allowscalar @jit Enzyme.gradient(Enzyme.Reverse, g, v_r)
+            @test Array(only(result)) ≈ ForwardDiff.gradient(g, v)
+        end
     end
 end
 

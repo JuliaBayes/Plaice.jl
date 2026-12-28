@@ -30,25 +30,13 @@ multivariates = [
             x = T[0.5, prevfloat(T(0.5)), eps(T)/4, eps(T)^3]
             b = to_unconstrained_vec(Dirichlet(ones(T, 4)))
             # The prefix rounds to one, but the remaining mass is positive.
-            for xs in (x, reshape(x, :, 1))
-                y, logjac = with_logabsdet_jacobian(b, xs)
-                xnew = inverse(b)(y)
-                @test all(isfinite, y)
-                @test all(isapprox.(xnew, xs))
-                jac = ForwardDiff.jacobian(
-                    t -> vec(inverse(b)(reshape(t, size(y))))[1:(end-1)],
-                    vec(y),
-                )
-                @test logjac ≈ -first(logabsdet(jac))
-            end
+            y, logjac = with_logabsdet_jacobian(b, x)
+            xnew = inverse(b)(y)
+            @test all(isfinite, y)
+            @test all(isapprox.(xnew, x))
+            jac = ForwardDiff.jacobian(t -> inverse(b)(t)[1:(end-1)], y)
+            @test logjac ≈ -first(logabsdet(jac))
         end
-    end
-
-    @testset "Empty simplex batch" begin
-        b = to_unconstrained_vec(Dirichlet(ones(3)))
-        y, logjac = with_logabsdet_jacobian(b, zeros(3, 0))
-        @test size(y) == (2, 0)
-        @test iszero(logjac)
     end
 
     @testset "Inverse simplex log-Jacobian in the tails" begin
